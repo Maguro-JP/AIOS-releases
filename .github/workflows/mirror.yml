@@ -1,4 +1,4 @@
-# AIOS（非公開）の Android の版を、このリポジトリ（公開）へ写す。
+# AIOS（非公開）の Android とデスクトップの版を、このリポジトリ（公開）へ写す。
 #
 # 端末のランチャーは、鍵を持たずにこのリポジトリの Releases を読んで更新します。
 # AIOS を読むための鍵（機密情報の AIOS_READ_TOKEN）は、このリポジトリに置きます。
@@ -38,19 +38,23 @@ jobs:
           fi
           have=$(gh release list -R "$GITHUB_REPOSITORY" -L 200 --json tagName -q '.[].tagName' || true)
           GH_TOKEN="$SRC_TOKEN" gh api "repos/Maguro-JP/AIOS/releases?per_page=30" \
-            -q '.[] | select(.draft | not) | select(.tag_name | test("^android-v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$")) | [.tag_name, .name, (.prerelease|tostring)] | @tsv' > src.tsv
+            -q '.[] | select(.draft | not) | select(.tag_name | test("^(android|desktop)-v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$")) | [.tag_name, .name, (.prerelease|tostring)] | @tsv' > src.tsv
           copied=0
           while IFS=$'\t' read -r tag title pre; do
             if grep -qx "$tag" <<<"$have"; then continue; fi
             rm -rf dl && mkdir dl
-            if ! GH_TOKEN="$SRC_TOKEN" gh release download "$tag" -R Maguro-JP/AIOS -p '*-arm64.apk' -D dl; then
-              echo "APK が無いので飛ばします: $tag"; continue
+            case "$tag" in
+              android-*) pattern='*-arm64.apk'; kind="APK" ;;
+              desktop-*) pattern='*-Setup.exe'; kind="Setup.exe" ;;
+            esac
+            if ! GH_TOKEN="$SRC_TOKEN" gh release download "$tag" -R Maguro-JP/AIOS -p "$pattern" -D dl; then
+              echo "$kind が無いので飛ばします: $tag"; continue
             fi
-            apk=$(ls dl/*.apk)
-            sha=$(sha256sum "$apk" | cut -d' ' -f1)
-            printf '%s\n\n- APK の SHA-256 `%s`\n\nランチャーの「ホームの設定」の「このアプリについて」から更新できます。\n' "$title" "$sha" > notes.md
+            file=$(ls dl/*)
+            sha=$(sha256sum "$file" | cut -d' ' -f1)
+            printf '%s\n\n- %s の SHA-256 `%s`\n\nランチャーの「ホームの設定」の「このアプリについて」から更新できます。\n' "$title" "$kind" "$sha" > notes.md
             flag=""; [ "$pre" = "true" ] && flag="--prerelease"
-            gh release create "$tag" "$apk" -R "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md $flag
+            gh release create "$tag" "$file" -R "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md $flag
             echo "写しました: $tag"; copied=$((copied+1))
           done < src.tsv
           echo "写した版: $copied"
