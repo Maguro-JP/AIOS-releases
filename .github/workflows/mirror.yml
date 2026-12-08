@@ -36,12 +36,15 @@ jobs:
             echo "::error::機密情報 AIOS_READ_TOKEN がありません（AIOS-releases の Settings → Secrets and variables → Actions に登録してください）"
             exit 1
           fi
-          have=$(gh release list -R "$GITHUB_REPOSITORY" -L 200 --json tagName -q '.[].tagName' || true)
+          if ! have=$(gh release list -R "$GITHUB_REPOSITORY" -L 200 --json tagName -q '.[].tagName'); then
+            echo '::error::公開側のリリース一覧を取得できないため、転送は行いません' >&2
+            exit 1
+          fi
           GH_TOKEN="$SRC_TOKEN" gh api "repos/Maguro-JP/AIOS/releases?per_page=30" \
             -q '.[] | select(.draft | not) | select(.tag_name | test("^(android|desktop)-v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$")) | [.tag_name, .name, (.prerelease|tostring)] | @tsv' > src.tsv
           copied=0
           while IFS=$'\t' read -r tag title pre; do
-            if grep -qx "$tag" <<<"$have"; then continue; fi
+            if grep -Fqx -- "$tag" <<<"$have"; then continue; fi
             rm -rf dl && mkdir dl
             case "$tag" in
               android-*) pattern='*-arm64.apk'; kind="APK" ;;
